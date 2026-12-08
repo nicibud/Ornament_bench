@@ -1,0 +1,695 @@
+<title>Word Threads</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: control strip on top, reading pane with arcs drawn over the text, group index on the right (stacks on phones) */
+:root{
+  --bg:#f3f5f8; --panel:#ffffff; --ink:#1a2130; --muted:#5f6878; --line:#dce1e9; --accent:#2f47c9;
+  --g0:#c93a4f; --g1:#2a6fc4; --g2:#22885a; --g3:#c27a06; --g4:#8a3fb0;
+  --g5:#0b8c95; --g6:#c2531a; --g7:#ad2f80; --g8:#5d7413; --g9:#4c55cf;
+  --mix-rest:34%; --mix-on:62%;
+  --f-text:"Literata", Georgia, "Times New Roman", serif;
+  --f-ui:"IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --f-mono:"IBM Plex Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#12161e; --panel:#1a1f2a; --ink:#e4e8f0; --muted:#97a0b2; --line:#2c3341; --accent:#8b9cff;
+  --g0:#ff7a8c; --g1:#6eaaf5; --g2:#5fd08f; --g3:#f2b440; --g4:#c78af0;
+  --g5:#4fd3dc; --g6:#ff8f57; --g7:#f07cc4; --g8:#b0cc4d; --g9:#9aa2ff;
+  --mix-rest:42%; --mix-on:68%; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#12161e; --panel:#1a1f2a; --ink:#e4e8f0; --muted:#97a0b2; --line:#2c3341; --accent:#8b9cff;
+  --g0:#ff7a8c; --g1:#6eaaf5; --g2:#5fd08f; --g3:#f2b440; --g4:#c78af0;
+  --g5:#4fd3dc; --g6:#ff8f57; --g7:#f07cc4; --g8:#b0cc4d; --g9:#9aa2ff;
+  --mix-rest:42%; --mix-on:68%; color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-ui);font-size:14px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 40px}
+.wrap{max-width:1180px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 16px}
+h1{font-family:var(--f-text);font-weight:600;font-size:26px;margin:0;letter-spacing:-.01em}
+.lede{color:var(--muted);margin:0;max-width:62ch}
+
+.controls{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end;padding:12px 14px;background:var(--panel);border:1px solid var(--line);border-radius:10px}
+.ctl{display:flex;flex-direction:column;gap:4px}
+.ctl>span{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:var(--muted);font-weight:500}
+.ctl.check{flex-direction:row;align-items:center;gap:6px;padding-bottom:6px}
+.ctl.check>span{text-transform:none;letter-spacing:0;font-size:13px;color:var(--ink);font-weight:400}
+select,input[type=number]{font:inherit;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px;height:32px}
+input[type=number]{width:64px;font-family:var(--f-mono)}
+input[type=range]{width:130px;accent-color:var(--accent)}
+.rangeval{font-family:var(--f-mono);font-size:12px;color:var(--muted)}
+.btns{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap}
+button{font:inherit;cursor:pointer}
+.btn{height:32px;padding:0 14px;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font-weight:500}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--panel)}
+.btn:hover{border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+main{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px;align-items:start}
+@media (max-width:820px){main{grid-template-columns:minmax(0,1fr)}}
+.pane{background:var(--panel);border:1px solid var(--line);border-radius:10px;min-width:0}
+.pane-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line);font-size:12px;color:var(--muted)}
+#stats{font-family:var(--f-mono);font-variant-numeric:tabular-nums}
+.hint{font-size:12px}
+
+.stage{position:relative;padding:34px 28px 28px}
+@media (max-width:520px){.stage{padding:30px 16px 20px}}
+#view{font-family:var(--f-text);font-size:19px;line-height:2.6;white-space:pre-wrap;overflow-wrap:break-word;position:relative;z-index:1}
+@media (max-width:520px){#view{font-size:17px}}
+#arcs{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible;z-index:0}
+/* each group is one solid blob: filled bubbles + straight tapered bridges, merged by an SVG filter */
+.blob{fill:color-mix(in srgb,var(--c) var(--mix-rest),var(--panel))}
+.blob.on{fill:color-mix(in srgb,var(--c) var(--mix-on),var(--panel))}
+.hover-only .bridge{display:none}
+.hover-only .blob.on .bridge{display:inline}
+
+.w{cursor:pointer;border-radius:999px}
+.focus .w.on{font-weight:600}
+.w.pin{text-decoration:underline;text-decoration-color:var(--c);text-underline-offset:4px;text-decoration-thickness:2px}
+
+.stage{isolation:isolate}
+.stage.img-mode{padding:0;background:#ffffff;border-radius:0 0 10px 10px;overflow:hidden;--panel:#ffffff;--mix-rest:34%;--mix-on:62%}
+.img-mode #view{z-index:auto;line-height:0;white-space:normal}
+.scan{display:block;width:100%;height:auto;position:relative;z-index:1;mix-blend-mode:multiply}
+.hit{position:absolute;z-index:3;border-radius:4px}
+.hit.pin{outline:2px solid var(--c);outline-offset:2px}
+.ctl.inline{flex-direction:row;align-items:center;gap:8px}
+.export{padding-block:8px}
+.exp-title{font-family:var(--f-text);font-weight:600;font-size:15px;align-self:center}
+.exp-note{font-size:12px;color:var(--muted);align-self:center}
+
+#src{display:block;width:100%;min-height:420px;resize:vertical;border:0;background:transparent;color:var(--ink);
+  font-family:var(--f-text);font-size:17px;line-height:1.7;padding:24px 28px}
+#src:focus-visible{outline:none}
+@media (max-width:520px){#src{padding:18px 16px}}
+
+aside .pane-head{font-weight:500}
+#groups{list-style:none;margin:0;padding:6px;display:flex;flex-direction:column;gap:2px;max-height:70vh;overflow:auto}
+.gi{width:100%;display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:4px 10px;align-items:baseline;text-align:left;
+  background:transparent;border:1px solid transparent;border-radius:6px;padding:7px 10px;color:var(--ink)}
+.gi:hover,.gi.on{background:color-mix(in oklab,var(--c) 10%,transparent)}
+.gi.pin{border-color:color-mix(in oklab,var(--c) 55%,transparent)}
+.sw{width:10px;height:10px;border-radius:50%;background:var(--c);align-self:center}
+.gl{font-family:var(--f-text);font-size:15px;overflow-wrap:anywhere}
+.gc{font-family:var(--f-mono);font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.gv{grid-column:2/4;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
+.empty{padding:18px 14px;color:var(--muted);font-size:13px;line-height:1.5}
+.note{color:var(--g3);font-size:12px;padding:8px 16px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+
+<div class="wrap" id="app">
+  <header>
+    <h1>Word Threads</h1>
+    <p class="lede">Paste any text. Repeated and related words become solid colored bubbles joined by straight organic links. Hover a word to trace its thread, click to pin it. You can also open, paste or drop a photo or scan of printed text.</p>
+  </header>
+
+  <div class="controls">
+    <label class="ctl"><span>Match</span>
+      <select id="mode">
+        <option value="exact">Exact word</option>
+        <option value="prefix" selected>Same beginning</option>
+        <option value="fuzzy">Similar spelling</option>
+      </select>
+    </label>
+    <label class="ctl" id="prefixCtl"><span>First letters</span>
+      <input type="number" id="prefixLen" min="2" max="12" value="5">
+    </label>
+    <label class="ctl" id="simCtl" hidden><span>Similarity <span class="rangeval" id="simVal">75%</span></span>
+      <input type="range" id="simThr" min="0.5" max="0.95" step="0.05" value="0.75">
+    </label>
+    <label class="ctl"><span>Min length</span>
+      <input type="number" id="minLen" min="1" max="15" value="4">
+    </label>
+    <label class="ctl"><span>Min repeats</span>
+      <input type="number" id="minCount" min="2" max="50" value="2">
+    </label>
+    <label class="ctl"><span>Connections</span>
+      <select id="arcMode">
+        <option value="all" selected>Show all</option>
+        <option value="hover">Bubbles only, link on hover</option>
+      </select>
+    </label>
+    <label class="ctl check"><input type="checkbox" id="stop" checked><span>Skip common words</span></label>
+    <label class="ctl check"><input type="checkbox" id="diac" checked><span>Ignore accents</span></label>
+    <div class="btns">
+      <button class="btn" id="sampleBtn" type="button">Load sample</button>
+      <label class="ctl inline"><span>Image language</span>
+        <select id="ocrLang">
+          <option value="eng">English</option>
+          <option value="ces">Czech</option>
+          <option value="eng+ces" selected>English + Czech</option>
+        </select>
+      </label>
+      <button class="btn" id="imgBtn" type="button">Open image…</button>
+      <input type="file" id="imgFile" accept="image/*" hidden>
+      <button class="btn primary" id="editBtn" type="button">Edit text</button>
+    </div>
+  </div>
+
+  <div class="controls export">
+    <span class="exp-title">Export</span>
+    <label class="ctl"><span>What</span>
+      <select id="expScope">
+        <option value="all">All groups</option>
+        <option value="one">One group (cropped)</option>
+      </select>
+    </label>
+    <label class="ctl check"><input type="checkbox" id="expText" checked><span id="expTextLbl">Include text</span></label>
+    <label class="ctl check"><input type="checkbox" id="expBg" checked><span>Background</span></label>
+    <span class="exp-note" id="expNote"></span>
+    <div class="btns">
+      <button class="btn" id="pngBtn" type="button">Export PNG</button>
+      <button class="btn" id="svgBtn" type="button">Export SVG</button>
+    </div>
+  </div>
+
+  <main>
+    <section class="pane">
+      <div class="pane-head"><span id="stats"></span><span class="hint" id="hint">Esc clears the pinned word</span></div>
+      <div class="stage" id="stage">
+        <div id="view"></div>
+        <svg id="arcs" aria-hidden="true"></svg>
+      </div>
+      <textarea id="src" hidden spellcheck="false" aria-label="Text to analyze"></textarea>
+    </section>
+    <aside class="pane">
+      <div class="pane-head"><span>Word groups</span><span id="gcount" class="gc"></span></div>
+      <div id="warn" class="note" hidden></div>
+      <ul id="groups"></ul>
+    </aside>
+  </main>
+</div>
+
+<script>
+const SAMPLE = `The river remembers everything. Every stone the river touches, it carries a little further downstream, and every town along the river is built on what the water remembered to leave behind. People who live by rivers learn to read the water: a darker current means depth, a lighter one means stones beneath. They say the river connects the towns, but the connection is older than the towns themselves. Long before the bridges, the water connected the valleys, carrying seeds and silt and stories from one valley to the next.
+
+When the bridges came, people thought they had finally connected what the river divided. But a bridge only remembers the two banks it touches. The river remembers the whole valley, from the springs in the mountains to the wide, slow water near the sea. Stand on any bridge long enough and you start to feel it: the town is temporary, the bridge is temporary, and the river keeps moving, carrying everything it remembers toward the sea.`;
+
+const STOP_WORDS = `the a an and or but of to in on at for with is are was were be been being it its this that these those as by from not no so if then than
+i you he she we they me him her us them my your his our their do does did have has had will would can could should there here what which who whom
+when where why how all any each into out up down about just also very more most some such only own same too over under again once
+a i o u v ve k ke s se z ze na do od po za pro při je jsou byl byla bylo byli být to ten ta tu tom tím že ale nebo jak tak co kdo si jsem jsme jste
+by aby už jen ještě který která které kteří jeho její jejich mu mi ho nás vás není již než tam tady také taky jako když pak jsi ani pouze toho této
+této tento tato toto tyto mezi před nad pod bez přes podle proti kde proč`;
+const strip = s => s.normalize('NFD').replace(/\p{M}/gu, '');
+const STOP = new Set(STOP_WORDS.split(/\s+/).filter(Boolean).map(w => strip(w.toLowerCase())));
+
+const $ = id => document.getElementById(id);
+const stage = $('stage'), view = $('view'), svg = $('arcs'), src = $('src'), list = $('groups'), app = $('app');
+let groups = [], active = null, pinned = null, editing = false;
+
+function opts(){
+  return {
+    mode: $('mode').value,
+    n: Math.max(2, +$('prefixLen').value || 5),
+    t: +$('simThr').value,
+    minLen: Math.max(1, +$('minLen').value || 1),
+    minCount: Math.max(2, +$('minCount').value || 2),
+    stop: $('stop').checked,
+    diac: $('diac').checked
+  };
+}
+
+function lev(a, b, max){
+  if (Math.abs(a.length - b.length) > max) return max + 1;
+  let prev = Array.from({length: b.length + 1}, (_, j) => j);
+  for (let i = 1; i <= a.length; i++){
+    const cur = [i]; let rowMin = i;
+    for (let j = 1; j <= b.length; j++){
+      const v = Math.min(prev[j] + 1, cur[j-1] + 1, prev[j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+      cur[j] = v; if (v < rowMin) rowMin = v;
+    }
+    if (rowMin > max) return max + 1;
+    prev = cur;
+  }
+  return prev[b.length];
+}
+
+const FUZZY_LIMIT = 2500;
+function analyze(text, o){
+  const re = /[\p{L}\p{N}][\p{L}\p{M}\p{N}'’\-]*/gu;
+  const toks = []; let m;
+  while ((m = re.exec(text))){
+    const s = m[0].replace(/['’\-]+$/, '');
+    let norm = s.toLocaleLowerCase();
+    if (o.diac) norm = strip(norm);
+    toks.push({s, start: m.index, norm});
+  }
+  const ok = t => [...t.norm].length >= o.minLen && !(o.stop && STOP.has(strip(t.norm)));
+  const uniq = [...new Set(toks.filter(ok).map(t => t.norm))].sort();
+  const idx = new Map(uniq.map((w, i) => [w, i]));
+  const par = uniq.map((_, i) => i);
+  const find = i => { while (par[i] !== i){ par[i] = par[par[i]]; i = par[i]; } return i; };
+  const union = (a, b) => { a = find(a); b = find(b); if (a !== b) par[b] = a; };
+  let warning = '';
+
+  if (o.mode === 'prefix'){
+    // sorted list: everything sharing a prefix is contiguous
+    for (let i = 0; i < uniq.length; i++){
+      const p = uniq[i].slice(0, Math.min(o.n, uniq[i].length));
+      for (let j = i + 1; j < uniq.length && uniq[j].startsWith(p); j++) union(i, j);
+    }
+  } else if (o.mode === 'fuzzy'){
+    const n = Math.min(uniq.length, FUZZY_LIMIT);
+    if (uniq.length > FUZZY_LIMIT) warning = `Long text: similar-spelling matching checked the first ${FUZZY_LIMIT} distinct words only.`;
+    for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++){
+      const a = uniq[i], b = uniq[j];
+      const max = Math.floor((1 - o.t) * Math.max(a.length, b.length));
+      if (Math.abs(a.length - b.length) > max) continue;
+      if (lev(a, b, max) <= max) union(i, j);
+    }
+  }
+
+  const gm = new Map();
+  toks.forEach((t, ti) => {
+    if (!idx.has(t.norm)) return;
+    const r = find(idx.get(t.norm));
+    let g = gm.get(r);
+    if (!g){ g = {toks: [], forms: new Map(), first: ti}; gm.set(r, g); }
+    g.toks.push(ti);
+    const f = t.s.toLocaleLowerCase();
+    g.forms.set(f, (g.forms.get(f) || 0) + 1);
+  });
+  const gs = [...gm.values()].filter(g => g.toks.length >= o.minCount)
+    .sort((a, b) => b.toks.length - a.toks.length || a.first - b.first);
+  gs.forEach((g, i) => {
+    g.id = i;
+    g.forms = [...g.forms].sort((a, b) => b[1] - a[1]);
+    g.label = g.forms[0][0];
+    g.spans = []; g.blob = null;
+  });
+  return {toks, groups: gs, warning};
+}
+
+
+/* ---------- source: typed text or a recognised image ---------- */
+// doc.kind 'text' uses the textarea; 'image' uses OCR words with boxes in image pixels
+let doc = {kind: 'text'};
+
+function render(){
+  const text = doc.kind === 'image' ? doc.text : src.value;
+  const {toks, groups: gs, warning} = analyze(text, opts());
+  groups = gs; active = null; pinned = null; app.classList.remove('focus');
+  const byTok = new Map();
+  gs.forEach(g => g.toks.forEach(ti => byTok.set(ti, g)));
+  stage.classList.toggle('img-mode', doc.kind === 'image');
+  $('expTextLbl').textContent = doc.kind === 'image' ? 'Include page image' : 'Include text';
+
+  let linked = 0;
+  if (doc.kind === 'image'){
+    const img = new Image();
+    img.className = 'scan'; img.alt = 'Uploaded page'; img.src = doc.url;
+    img.addEventListener('load', scheduleArcs);
+    const frag = [img];
+    let wi = 0;
+    toks.forEach((t, ti) => {
+      while (wi < doc.words.length && doc.words[wi].e <= t.start) wi++;
+      const w = doc.words[wi], g = byTok.get(ti);
+      if (!g || !w || w.s > t.start) return;
+      const {x0, y0, x1, y1} = w.bbox;
+      const hit = document.createElement('span');
+      hit.className = 'w hit'; hit.dataset.g = g.id; hit.title = w.text;
+      hit.style.cssText = `left:${x0 / doc.w * 100}%;top:${y0 / doc.h * 100}%;width:${(x1 - x0) / doc.w * 100}%;height:${(y1 - y0) / doc.h * 100}%`;
+      hit.style.setProperty('--c', `var(--g${g.id % 10})`);
+      frag.push(hit); g.spans.push(hit); linked++;
+    });
+    view.replaceChildren(...frag);
+  } else {
+    const frag = document.createDocumentFragment();
+    let pos = 0;
+    toks.forEach((t, ti) => {
+      const g = byTok.get(ti); if (!g) return;
+      frag.append(text.slice(pos, t.start));
+      const sp = document.createElement('span');
+      sp.className = 'w'; sp.dataset.g = g.id;
+      sp.style.setProperty('--c', `var(--g${g.id % 10})`);
+      sp.textContent = text.slice(t.start, t.start + t.s.length);
+      frag.append(sp); g.spans.push(sp); linked++;
+      pos = t.start + t.s.length;
+    });
+    frag.append(text.slice(pos));
+    view.replaceChildren(frag);
+    if (!text.trim()) view.textContent = 'No text yet. Click "Edit text" and paste something in, or open an image.';
+  }
+
+  $('stats').textContent = `${toks.length} words · ${linked} linked` + (doc.kind === 'image' ? ' · from image' : '');
+  $('gcount').textContent = gs.length;
+  $('warn').hidden = !warning; $('warn').textContent = warning;
+
+  list.replaceChildren(...gs.map(g => {
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'gi'; b.dataset.g = g.id;
+    b.style.setProperty('--c', `var(--g${g.id % 10})`);
+    const others = g.forms.slice(1).map(f => f[0]);
+    b.innerHTML = `<span class="sw"></span><span class="gl"></span><span class="gc">×${g.toks.length}</span>` + (others.length ? `<span class="gv"></span>` : '');
+    b.querySelector('.gl').textContent = g.label;
+    if (others.length) b.querySelector('.gv').textContent = others.join(', ');
+    g.item = b; li.append(b); return li;
+  }));
+  if (!gs.length){
+    const li = document.createElement('li'); li.className = 'empty';
+    li.textContent = 'No repeated words with these settings. Try a shorter min length or a looser match.';
+    list.append(li);
+  }
+  syncExport();
+  scheduleArcs();
+}
+
+/* ---------- drawing ---------- */
+const NS = 'http://www.w3.org/2000/svg';
+const GOO = `<filter id="goo" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB"><feGaussianBlur in="SourceGraphic" stdDeviation="4" result="b"/><feColorMatrix in="b" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -8"/></filter>`;
+function drawArcs(){
+  if (editing) return;
+  const box = stage.getBoundingClientRect();
+  svg.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
+  svg.innerHTML = `<defs>${GOO}</defs>`;
+  groups.forEach(g => {
+    const blob = document.createElementNS(NS, 'g');
+    blob.setAttribute('class', 'blob' + (g.id === active ? ' on' : ''));
+    blob.setAttribute('filter', 'url(#goo)');
+    blob.dataset.g = g.id;
+    blob.style.setProperty('--c', `var(--g${g.id % 10})`);
+    const pts = g.spans.map(s => {
+      const r = s.getBoundingClientRect();
+      const h = r.height * 1.12 + 4, w = r.width + h * 0.55;
+      const cx = r.left - box.left + r.width / 2, cy = r.top - box.top + r.height / 2;
+      const rect = document.createElementNS(NS, 'rect');
+      rect.setAttribute('x', (cx - w / 2).toFixed(1)); rect.setAttribute('y', (cy - h / 2).toFixed(1));
+      rect.setAttribute('width', w.toFixed(1)); rect.setAttribute('height', h.toFixed(1));
+      rect.setAttribute('rx', (h / 2).toFixed(1));
+      blob.append(rect);
+      return [cx, cy, Math.min(w, h)];
+    });
+    for (let i = 1; i < pts.length; i++){
+      const p = document.createElementNS(NS, 'path');
+      p.setAttribute('class', 'bridge');
+      p.setAttribute('d', bridge(pts[i-1], pts[i], i * 7.3 + g.id));
+      blob.append(p);
+    }
+    svg.append(blob); g.blob = blob;
+  });
+}
+
+// A straight neck between two bubble centres: full bubble height at both ends,
+// pinched in the middle with a slight wobble so the joins read as organic.
+function bridge([x1, y1, s1], [x2, y2, s2], seed){
+  let dx = x2 - x1, dy = y2 - y1;
+  const len = Math.hypot(dx, dy) || 1; dx /= len; dy /= len;
+  const N = 28, L = [], R = [];
+  const wob = Math.sin(seed) * 0.1;
+  for (let i = 0; i <= N; i++){
+    const t = i / N, u = 1 - t;
+    const px = x1 + (x2 - x1) * t, py = y1 + (y2 - y1) * t;
+    const end = s1 * u + s2 * t;
+    const pinch = Math.pow(1 - Math.sin(Math.PI * t), 2.2);
+    const half = end / 2 * (0.4 + 0.6 * pinch) * (1 + wob * Math.sin(Math.PI * 2 * t));
+    L.push(`${(px - dy * half).toFixed(1)},${(py + dx * half).toFixed(1)}`);
+    R.push(`${(px + dy * half).toFixed(1)},${(py - dx * half).toFixed(1)}`);
+  }
+  return `M${L.join('L')}L${R.reverse().join('L')}Z`;
+}
+let raf = 0;
+function scheduleArcs(){ cancelAnimationFrame(raf); raf = requestAnimationFrame(drawArcs); }
+new ResizeObserver(scheduleArcs).observe(stage);
+document.fonts && document.fonts.ready.then(scheduleArcs);
+
+/* ---------- export ---------- */
+const probe = document.createElement('canvas').getContext('2d', {willReadFrequently: true});
+function hex(css){ // resolve any CSS colour (incl. color-mix) to #rrggbb for portable files
+  probe.clearRect(0, 0, 1, 1); probe.fillStyle = '#000'; probe.fillStyle = css; probe.fillRect(0, 0, 1, 1);
+  const [r, g, b] = probe.getImageData(0, 0, 1, 1).data;
+  return '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+}
+function textRuns(){ // every visible word in #view with its box, colour and font
+  const box = stage.getBoundingClientRect(), runs = [];
+  const walk = document.createTreeWalker(view, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let n; (n = walk.nextNode());){
+    const cs = getComputedStyle(n.parentElement);
+    const re = /\S+/g; let m;
+    while ((m = re.exec(n.data))){
+      range.setStart(n, m.index); range.setEnd(n, m.index + m[0].length);
+      const r = [...range.getClientRects()].find(r => r.width);
+      if (r) runs.push({text: m[0], x: r.left - box.left, y: r.top - box.top, h: r.height,
+        weight: cs.fontWeight, size: parseFloat(cs.fontSize), color: hex(cs.color)});
+    }
+  }
+  return runs;
+}
+function syncExport(){
+  const one = $('expScope').value === 'one';
+  const id = pinned ?? active;
+  $('expNote').textContent = one ? (id != null ? `Group: ${groups[id].label}` : 'Click a word to pick its group') : '';
+}
+// What to export: the frame (crop) and which blobs, based on the export controls.
+function exportFrame(){
+  const box = stage.getBoundingClientRect();
+  const one = $('expScope').value === 'one';
+  const id = pinned ?? active;
+  if (one && id == null) throw {code: 'pick'};
+  const blobs = [...svg.querySelectorAll('.blob')].filter(b => !one || +b.dataset.g === id);
+  let x = 0, y = 0, W = box.width, H = box.height;
+  if (one){
+    const bb = blobs[0].getBBox(), pad = 18;
+    x = Math.max(0, bb.x - pad); y = Math.max(0, bb.y - pad);
+    W = Math.min(box.width, bb.x + bb.width + pad) - x; H = Math.min(box.height, bb.y + bb.height + pad) - y;
+  }
+  return {x: Math.floor(x), y: Math.floor(y), W: Math.ceil(W), H: Math.ceil(H), dispW: box.width, dispH: box.height, blobs,
+    content: $('expText').checked, bg: $('expBg').checked};
+}
+function blobsMarkup(f){
+  return f.blobs.map(b => {
+    const fill = hex(getComputedStyle(b).fill);
+    let inner = '';
+    b.querySelectorAll('rect,path').forEach(el => {
+      if (getComputedStyle(el).display === 'none') return;
+      inner += el.outerHTML.replace(/ class="[^"]*"/, '');
+    });
+    return `<g filter="url(#goo)" fill="${fill}">${inner}</g>`;
+  }).join('');
+}
+function bgColor(){ return doc.kind === 'image' ? '#ffffff' : hex(getComputedStyle(stage.closest('.pane')).backgroundColor); }
+function svgDoc(f, withContent){
+  let content = '';
+  if (withContent && f.content){
+    if (doc.kind === 'image'){
+      content = `<image href="${doc.url}" x="0" y="0" width="${f.dispW}" height="${f.dispH}" preserveAspectRatio="none" style="mix-blend-mode:multiply"/>`;
+    } else {
+      const famCss = getComputedStyle(view).fontFamily, fam = famCss.replace(/"/g, "'");
+      const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+      content = `<g font-family="${fam}">` + textRuns().map(r => {
+        probe.font = `${r.weight} ${r.size}px ${famCss}`;
+        const m = probe.measureText(r.text);
+        const base = r.y + (r.h - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent;
+        return `<text x="${r.x.toFixed(1)}" y="${base.toFixed(1)}" font-size="${r.size}" font-weight="${r.weight}" fill="${r.color}">${esc(r.text)}</text>`;
+      }).join('') + '</g>';
+    }
+  }
+  const font = withContent && f.content && doc.kind === 'text'
+    ? `<style>@import url('https://fonts.googleapis.com/css2?family=Literata:opsz,wght@7..72,400;7..72,600&amp;display=swap');</style>` : '';
+  const bg = f.bg ? `<rect x="${f.x}" y="${f.y}" width="${f.W}" height="${f.H}" fill="${bgColor()}"/>` : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${f.W}" height="${f.H}" viewBox="${f.x} ${f.y} ${f.W} ${f.H}">${font}
+<defs>${GOO}</defs>${bg}<g style="isolation:isolate">${blobsMarkup(f)}${content}</g></svg>`;
+}
+async function makePNG(f){
+  // image mode: export near the photo's own resolution; text mode: 2x
+  const scale = doc.kind === 'image' ? Math.min(4, Math.max(1, doc.w / f.dispW)) : 2;
+  const c = document.createElement('canvas');
+  c.width = Math.round(f.W * scale); c.height = Math.round(f.H * scale);
+  const ctx = c.getContext('2d'); ctx.scale(scale, scale); ctx.translate(-f.x, -f.y);
+  if (f.bg){ ctx.fillStyle = bgColor(); ctx.fillRect(f.x, f.y, f.W, f.H); }
+  const shapes = new Image();
+  const url = URL.createObjectURL(new Blob([svgDoc({...f, bg: false}, false)], {type: 'image/svg+xml'}));
+  await new Promise((ok, bad) => { shapes.onload = ok; shapes.onerror = bad; shapes.src = url; });
+  ctx.drawImage(shapes, f.x, f.y, f.W, f.H); URL.revokeObjectURL(url);
+  if (f.content){
+    if (doc.kind === 'image'){
+      const page = new Image();
+      await new Promise((ok, bad) => { page.onload = ok; page.onerror = bad; page.src = doc.url; });
+      ctx.globalCompositeOperation = 'multiply'; // black ink stays, white paper takes the bubble colour
+      ctx.drawImage(page, 0, 0, f.dispW, f.dispH);
+      ctx.globalCompositeOperation = 'source-over';
+    } else {
+      const fam = getComputedStyle(view).fontFamily;
+      for (const r of textRuns()){
+        ctx.font = `${r.weight} ${r.size}px ${fam}`;
+        const m = ctx.measureText(r.text);
+        ctx.fillStyle = r.color;
+        ctx.fillText(r.text, r.x, r.y + (r.h - m.fontBoundingBoxAscent - m.fontBoundingBoxDescent) / 2 + m.fontBoundingBoxAscent);
+      }
+    }
+  }
+  return new Promise(ok => c.toBlob(ok, 'image/png'));
+}
+let downloads = null;
+async function offer(filename, data){
+  try {
+    if (downloads){ await downloads.save({filename, data}); flash('Saved ' + filename); return; }
+    if (!window.claude){ // opened as a local file: plain browser download
+      const a = document.createElement('a'); a.href = URL.createObjectURL(data instanceof Blob ? data : new Blob([data]));
+      a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000); return;
+    }
+    flash('Saving files is not available in this view.');
+  } catch (e){
+    if (e && e.code === 'declined') return;
+    flash(e && e.code === 'rate_limited' ? 'A save is already waiting for you. Finish that one first.' : 'Could not save the file.');
+  }
+}
+let flashT = 0;
+function flash(msg, keep){
+  const h = $('hint'); h.textContent = msg; clearTimeout(flashT);
+  if (!keep) flashT = setTimeout(() => { h.textContent = 'Esc clears the pinned word'; }, 4000);
+}
+function fileName(ext){
+  const one = $('expScope').value === 'one' && (pinned ?? active) != null;
+  const slug = one ? '-' + groups[pinned ?? active].label.normalize('NFD').replace(/[^\w]+/g, '-').replace(/^-|-$/g, '').toLowerCase() : '';
+  return `word-threads${slug}.${ext}`;
+}
+async function doExport(kind){
+  if (editing){ setEditing(false); drawArcs(); }
+  let f;
+  try { f = exportFrame(); } catch(e){ flash('Pick a group first: click a word or a group in the list.'); return; }
+  const name = fileName(kind);
+  try { offer(name, kind === 'png' ? await makePNG(f) : svgDoc(f, true)); }
+  catch(e){ flash('Could not render the ' + kind.toUpperCase() + '.'); }
+}
+$('pngBtn').addEventListener('click', () => doExport('png'));
+$('svgBtn').addEventListener('click', () => doExport('svg'));
+$('expScope').addEventListener('input', syncExport);
+window.claude?.use?.('downloads').then(d => { downloads = d; }).catch(() => {});
+
+/* ---------- reading text from an image (Tesseract OCR, runs in the browser) ---------- */
+const TESS = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/';
+const TESS_CORE = 'https://cdn.jsdelivr.net/npm/tesseract.js-core@5.1.1';
+let tess = null, tessLang = '';
+const langData = {};
+function loadScript(url){
+  return new Promise((ok, bad) => { const s = document.createElement('script'); s.src = url; s.onload = ok; s.onerror = () => bad(new Error('Could not load ' + url)); document.head.append(s); });
+}
+const readURL = file => new Promise((ok, bad) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = bad; r.readAsDataURL(file); });
+let ocrBusy = false;
+async function openImage(file){
+  if (!file || !file.type.startsWith('image/') || ocrBusy) return;
+  ocrBusy = true; $('imgBtn').disabled = true;
+  try {
+    const url = await readURL(file);
+    const img = new Image();
+    await new Promise((ok, bad) => { img.onload = ok; img.onerror = () => bad(new Error('That file could not be opened as an image.')); img.src = url; });
+    flash('Loading text recognition…', true);
+    if (!window.Tesseract) await loadScript(TESS + 'tesseract.min.js');
+    const lang = $('ocrLang').value;
+    if (!tess || tessLang !== lang){
+      if (tess) await tess.terminate();
+      // language data ships with the page; fetch it here and hand the bytes to Tesseract
+      const langs = await Promise.all(lang.split('+').map(async code => {
+        if (!langData[code]){
+          const r = await fetch(`lang/${code}.traineddata.wasm`);
+          if (!r.ok) throw new Error(`language data for ${code} did not load (${r.status})`);
+          langData[code] = new Uint8Array(await r.arrayBuffer());
+        }
+        return {code, data: langData[code]};
+      }));
+      tess = await Tesseract.createWorker(langs, 1, {
+        workerPath: TESS + 'worker.min.js', corePath: TESS_CORE,
+        gzip: false, cacheMethod: 'none',
+        logger: m => { if (m.status === 'recognizing text') flash(`Reading text… ${Math.round(m.progress * 100)}%`, true); }
+      });
+      tessLang = lang;
+    }
+    flash('Reading text…', true);
+    const {data} = await tess.recognize(url);
+    let text = '', words = [];
+    for (const line of data.lines || []){
+      for (const w of line.words){
+        if (!w.text.trim()) continue;
+        if (text && !text.endsWith('\n')) text += ' ';
+        words.push({text: w.text, s: text.length, e: text.length + w.text.length, bbox: w.bbox});
+        text += w.text;
+      }
+      text += '\n';
+    }
+    if (!words.length) throw new Error('No text was found in that image. Try a sharper, straighter photo.');
+    doc = {kind: 'image', url, w: img.naturalWidth, h: img.naturalHeight, text, words};
+    src.value = text.trim();
+    if (editing) setEditing(false); else render();
+    flash(`Found ${words.length} words in the image.`);
+  } catch (e){
+    flash('Could not read the image: ' + (e && e.message ? e.message : e), true);
+  } finally {
+    ocrBusy = false; $('imgBtn').disabled = false; $('imgFile').value = '';
+  }
+}
+$('imgBtn').addEventListener('click', () => $('imgFile').click());
+$('imgFile').addEventListener('change', e => openImage(e.target.files[0]));
+document.addEventListener('paste', e => {
+  if (editing) return;
+  const item = [...(e.clipboardData?.items || [])].find(i => i.type.startsWith('image/'));
+  if (item){ e.preventDefault(); openImage(item.getAsFile()); }
+});
+stage.addEventListener('dragover', e => { e.preventDefault(); });
+stage.addEventListener('drop', e => { e.preventDefault(); openImage(e.dataTransfer.files[0]); });
+
+/* ---------- interaction ---------- */
+function mark(id, on){
+  const g = groups[id]; if (!g) return;
+  g.spans.forEach(s => s.classList.toggle('on', on));
+  g.blob && g.blob.classList.toggle('on', on);
+  g.item && g.item.classList.toggle('on', on);
+}
+function setActive(id){
+  if (active === id) return;
+  if (active != null) mark(active, false);
+  active = id;
+  if (id != null) mark(id, true);
+  app.classList.toggle('focus', id != null);
+  syncExport();
+}
+function setPinned(id){
+  if (pinned != null){ const g = groups[pinned]; g.spans.forEach(s => s.classList.remove('pin')); g.item.classList.remove('pin'); }
+  pinned = id;
+  if (id != null){ const g = groups[id]; g.spans.forEach(s => s.classList.add('pin')); g.item.classList.add('pin'); }
+  setActive(id);
+  syncExport();
+}
+const gidOf = e => { const t = e.target.closest('[data-g]'); return t ? +t.dataset.g : null; };
+[view, list].forEach(el => {
+  el.addEventListener('mouseover', e => { const id = gidOf(e); if (id != null) setActive(id); });
+  el.addEventListener('mouseleave', () => setActive(pinned));
+  el.addEventListener('click', e => { const id = gidOf(e); if (id == null) return; setPinned(pinned === id ? null : id); });
+});
+view.addEventListener('mouseout', e => { if (!e.relatedTarget || !e.relatedTarget.closest || !e.relatedTarget.closest('.w')) setActive(pinned); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !editing) setPinned(null); });
+
+function syncControls(){
+  const mode = $('mode').value;
+  $('prefixCtl').hidden = mode !== 'prefix';
+  $('simCtl').hidden = mode !== 'fuzzy';
+  $('simVal').textContent = Math.round(+$('simThr').value * 100) + '%';
+  stage.classList.toggle('hover-only', $('arcMode').value === 'hover');
+}
+['mode','prefixLen','simThr','minLen','minCount','stop','diac'].forEach(id =>
+  $(id).addEventListener('input', () => { syncControls(); if (!editing) render(); }));
+$('arcMode').addEventListener('input', () => { syncControls(); scheduleArcs(); });
+
+function setEditing(on){
+  editing = on;
+  stage.hidden = on; src.hidden = !on;
+  $('editBtn').textContent = on ? 'Show connections' : 'Edit text';
+  if (on){ src.focus(); }
+  else { if (doc.kind === 'image' && src.value.trim() !== doc.text.trim()) doc = {kind: 'text'}; save(); render(); }
+}
+$('editBtn').addEventListener('click', () => setEditing(!editing));
+$('sampleBtn').addEventListener('click', () => { doc = {kind: 'text'}; src.value = SAMPLE; if (editing) setEditing(false); else { save(); render(); } });
+
+function save(){ if (doc.kind === 'text') try { localStorage.setItem('wt-text', src.value); } catch(e){} }
+let saved = null; try { saved = localStorage.getItem('wt-text'); } catch(e){}
+src.value = saved && saved.trim() ? saved : SAMPLE;
+syncControls();
+render();
+</script>
